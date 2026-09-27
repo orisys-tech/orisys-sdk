@@ -1,3 +1,5 @@
 release
 __pycache__/
 compound_eye.png
+# Agent scratch: one directory per task, see D:\orisys_ws\AGENTS.md
+.scratch/
