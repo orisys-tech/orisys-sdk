@@ -245,7 +245,10 @@ def main():
         try:
             with open(path) as fh:
                 rows.append(json.load(fh))
-        except Exception:
+        except Exception:  # noqa: S110 - a stream that wrote no result is reported below
+            # A stream that crashed or produced no JSON output is expected here;
+            # the empty-``rows`` check below reports that case explicitly, so this
+            # is not a hidden failure.
             pass
     if not rows:
         print("no stream produced results", file=sys.stderr)

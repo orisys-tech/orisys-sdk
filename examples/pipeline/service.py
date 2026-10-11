@@ -6,9 +6,9 @@ import time
 from dataclasses import dataclass
 
 import numpy as np
-from orisys.finger import FingerRuntime, compute_uv_surface_frames
-
 from viz import FrameRecorder, build_uv_surface_mesh, resolve_viz_pose_path
+
+from orisys.finger import FingerRuntime, compute_uv_surface_frames
 
 from .config import PipelineConfig
 from .csv_recorder import CsvMeasurement

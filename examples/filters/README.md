@@ -7,7 +7,7 @@
 配置里**没写**的滤波键等于"关"：整段删掉就是什么都不滤，和 `off` 那段等价。
 
 背景、代价与可追溯性约定见 `docs/filters.md`；延迟/噪声实测见
-`D:\orisys_ws\docs\performance\orisys-sdk-perf-plan.md`（原 `_perf/` 已从 SDK 仓库移除：幸存脚本与
+`D:\orisys_ws\docs\performance\orisys-sdk-perf-plan.md`（原 `_perf/` 已从本仓库移除：幸存脚本与
 片源在 `D:\orisys_ws\docs\performance\perf-measurements\`，该文档保留全部实测数字）。
 
 下面每一段都有一个同目录的机器可读副本 `filters_<预设名>.json`（四个文件），

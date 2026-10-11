@@ -47,10 +47,11 @@ import math
 from dataclasses import dataclass
 from typing import Literal
 
-from gui.log_config import LOG_CONFIG, LogConfig
-from viz.contact_arrow import ContactArrowStyle, DEFAULT_CONTACT_ARROW_STYLE
+from viz.contact_arrow import ContactArrowStyle
 from viz.flow_arrow import FlowArrowStyle
 from viz.render_2d import ArrowBackground, ArrowCanvasColors
+
+from gui.log_config import LOG_CONFIG, LogConfig
 
 PanelId = Literal["mesh", "arrows", "charts", "log", "settings"]
 
