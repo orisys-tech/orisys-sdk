@@ -42,8 +42,8 @@
   },
   "contact": {
     "min_contour_area": 3000,
-    "flow_threshold":5,
-    "div_threshold":0.05,
+    "flow_threshold":0.2,
+    "div_threshold":0.007,
     "expansion_threshold": 0.01,
     "kernel_size": [5,5],
     "denoise_sigma": 12

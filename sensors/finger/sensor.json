@@ -6,7 +6,7 @@
     "resolution_raw": [1280, 720],
     "fps": 30,
     "resolution_stitch": [280, 300],
-    "source_scale": 0.4,
+    "source_scale": 0.42,
     "old":[672, 728, 1,0.5],
     "work": [504, 546,1],
     "work2": [420, 450,0.8],
@@ -34,7 +34,7 @@
   "contact": {
     "min_contour_area": 3000,
     "flow_threshold": 0.2,
-    "div_threshold": 0.022,
+    "div_threshold": 0.007,
     "expansion_threshold": 0.01,
     "kernel_size": [5, 5],
     "denoise_sigma": 12
