@@ -43,7 +43,7 @@ python examples/basic_pipeline.py -v 0 -c mini           # ORY-MINI
 python examples/basic_pipeline.py -v recording.mp4 -c box
 python examples/basic_pipeline.py --no-show              # headless: print only
 python examples/finger_pipeline.py --camera_id 0 --config finger
-python examples/finger_pipeline.py --video data/dd02-0703/1.mp4
+python examples/finger_pipeline.py --video recording.mp4
 ```
 
 Keys in both: `q` quits, `r` resets the tracker.

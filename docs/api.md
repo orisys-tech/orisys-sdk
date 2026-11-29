@@ -286,14 +286,7 @@ filtered = filt.process([fnormal, fshearx, fsheary])
 
 ### `orisys.finger` 手指 UV pipeline
 
-`examples/finger_pipeline.py` 展示手指/单相机 API：
-
-1. 使用 `FingerRuntime.open()` 打开视频源、加载 Blender 导出的资产，并构建 UV 展开映射。
-2. 用 `grab_and_process()` 或 `read_source() + process_frame()` 获取一帧展开后的触觉图像。
-3. 通过 `runtime.tactile`（`TactileProcessor`）调用 `compute_deformation()`、`compute_contact()`、`read_info()`。
-4. 退出前调用 `runtime.close()` 释放视频源和内部 `Sensor` 资源。
-
-`FingerRuntime` 封装视频读取、相机尺寸、UV 展开和有效掩码传递。
+[手指示例](../examples/finger_pipeline.py) 使用 `FingerRuntime.open()` 打开视频源，预热后通过 `runtime.pipeline()` 获取每帧的力与接触结果。
 
 ### `FingerRuntime.open` 方法
 
@@ -361,7 +354,7 @@ runtime = FingerRuntime.open(
 
 #### 描述
 
-对一帧原始输入执行源图预处理、UV 展开，并把展开后的结果送入内部 `TactileProcessor`。这是 `examples/finger_pipeline.py` 中 profile 模式使用的方法。
+对一帧原始输入执行源图预处理、UV 展开，并把展开后的结果送入内部 `TactileProcessor`。
 
 #### 输入参数
 
@@ -376,7 +369,7 @@ runtime = FingerRuntime.open(
 
 #### 描述
 
-先读取一帧视频源，再调用 `process_frame()` 完成 UV 展开并推入内部触觉处理器。非 profile 模式下，`examples/finger_pipeline.py` 使用该方法作为主循环入口。
+先读取一帧视频源，再调用 `process_frame()` 完成 UV 展开并推入内部触觉处理器。
 
 #### 输入参数
 
@@ -435,7 +428,7 @@ runtime = FingerRuntime.open(
 * **raw_sensor**: 底层 `Sensor` 对象。
 * **info**: 与 `Sensor.info` 相同的枚举入口。
 * **img / flow / vnormal / vshear / depth_map**: 当前帧处理结果。
-* **mask_stats**: 有效 UV 区域统计信息；`examples/finger_pipeline.py` 会读取 `mask_stats["coverage"]` 输出当前掩码覆盖率。
+* **mask_stats**: 有效 UV 区域统计信息。
 * **valid_mask**: 当前有效区域掩码。
 
 #### 说明
@@ -444,82 +437,20 @@ runtime = FingerRuntime.open(
 
 ### 最小手指 pipeline 示例
 
-下面的流程与 `examples/finger_pipeline.py` 一致：
+使用本机手指传感器的录像，逐帧读取力值：
 
 ```python
-import time
-import cv2
-import orisys
 from orisys.finger import FingerRuntime
 
-runtime = FingerRuntime.open(
-    config="finger",
-    video=0,
-    verbose=True,
-)
-
-runtime.warmup(color=False)
-tactile = runtime.tactile
-
+runtime = FingerRuntime.open(config="finger", video="recording.mp4")
 try:
-    while True:
-        ok, unrolled = runtime.grab_and_process(color=False)
-        if not ok:
-            break
-
-        tactile.compute_deformation(check_motion=True, threshold=0)
-        tactile.compute_contact()
-
-        fps, flow, vnormal, img, contour, centroid, depth_map, fnormal, fshearx, fsheary = tactile.read_info(
-            tactile.info.FPS,
-            tactile.info.VRAW,
-            tactile.info.VNORMAL,
-            tactile.info.IMG,
-            tactile.info.CONTOUR,
-            tactile.info.CENTROID,
-            tactile.info.DEPTH,
-            tactile.info.FNORMAL,
-            tactile.info.FSHEARX,
-            tactile.info.FSHEARY,
-        )
-
-        arrows = orisys.util.draw_arrows(
-            unrolled,
-            flow,
-            threshold=0.4,
-            grid_spacing=10,
-            arrow_scale=1.0,
-        )
-        cv2.imshow("UV Unrolled", arrows)
-
-        print(
-            f"FPS={fps:.2f} normal={fnormal:.2f} "
-            f"shear=({fshearx:.2f}, {fsheary:.2f}) "
-            f"mask={tactile.mask_stats['coverage']:.2f}",
-            end="\r",
-        )
-
-        key = cv2.waitKey(1) & 0xFF
-        if key == ord("q"):
-            break
-        if key == ord("r"):
-            tactile.reset()
+    runtime.warmup(color=False)
+    with runtime.pipeline(contact=True) as pipe:
+        while (frame := pipe.wait()) is not None:
+            print(frame.normal_force, frame.shear_x, frame.shear_y)
 finally:
     runtime.close()
-    cv2.destroyAllWindows()
 ```
-
-### 关于 profile 模式
-
-`examples/finger_pipeline.py` 中的 `--profile` / `--profile-every` 是示例脚本参数，不属于 `orisys` SDK 核心 API。本质上它只是把主循环拆成：
-
-1. `runtime.read_source()`
-2. `runtime.process_frame(...)`
-3. `tactile.compute_deformation(...)`
-4. `tactile.compute_contact()`
-5. `tactile.read_info(...)`
-
-并对各阶段做耗时统计。因此在业务代码中，也可以按同样方式自行插入计时逻辑。
 
 ## 可视化相关
 

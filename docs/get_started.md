@@ -179,7 +179,7 @@ finally:
 python examples/basic_pipeline.py -v 0 -c box --calibration-dir data/calibrations --device-id BOX-001
 ```
 
-若该设备的标定文件不存在，SDK 不应用标定，力值保持 raw，也不会回退到产品默认标定。若文件存在，但其中的设备 ID、产品类型或测量设置与当前设备不匹配，SDK 会报错。FingerRuntime.open() 支持这两个参数，但 finger_pipeline.py 目前还没有对应的命令行参数。
+若该设备的标定文件不存在，SDK 不应用标定，力值保持 raw，也不会回退到产品默认标定。若文件存在，但其中的设备 ID、产品类型或测量设置与当前设备不匹配，SDK 会报错。手指示例也支持 `--calibration-dir` 与 `--device-id`。
 
 ### 运行示例程序
 
