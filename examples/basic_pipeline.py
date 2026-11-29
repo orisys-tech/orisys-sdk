@@ -1,36 +1,25 @@
-"""ORY-BOX / ORY-MINI: read a sensor and get tactile information, in one loop.
+"""ORY-BOX / ORY-MINI 入门示例。读取相机或视频，查看每帧的触觉结果。
 
-The whole recommended flow:
+StreamPipeline 负责采集、预处理并计算形变和力。读取成功时，pipe.wait()
+返回一个 FrameSnapshot，其中的力值和所选图像、接触数据都来自同一帧。
+如需自行调度各处理阶段，参见 examples/archive/basic_pipeline_manual.py。
 
-    sensor  ->  StreamPipeline  ->  FrameSnapshot per frame
+在仓库根目录选择一条命令运行。
 
-One object reads the camera, pre-processes (stitch, grey, resize), computes the deformation field
-and the forces, and hands back one immutable snapshot per frame. There is no stage sequence to
-remember and no tuple to unpack by position.
-
-What you do NOT need to touch: the compute backend, the capture queue, the stitch mode, the
-low-pass filter, or the order in which the stages run. Those are the SDK's concern and
-``StreamPipeline`` sequences them on three concurrent threads. If you later need that control, the
-manual form is preserved in ``examples/archive/basic_pipeline_manual.py``.
-
-Run:
-
-    python examples/basic_pipeline.py                    # first camera, box config
-    python examples/basic_pipeline.py -v 0 -c mini
-    python examples/basic_pipeline.py -v recording.mp4 -c box
-    python examples/basic_pipeline.py --no-show           # headless: print only
+    python examples/basic_pipeline.py  # 默认使用相机 0 和 box 配置
+    python examples/basic_pipeline.py -v 0 -c mini  # 使用 ORY-MINI
+    python examples/basic_pipeline.py -v recording.mp4 -c box  # 回放视频
+    python examples/basic_pipeline.py --no-show  # 只输出读数，不打开窗口
     python examples/basic_pipeline.py -v 0 -c box --calibration-dir data/calibrations --device-id BOX-001
 
-Keys: 'q' quit, 'r' reset the tracker.
+显示窗口打开时，按 q 退出，按 r 重置跟踪器。
 """
 
 import argparse
 import os
 import sys
 
-# Set before OpenCV is imported: stops the capture backend applying its own transform on top of
-# the SDK's preprocessing. This is a capture detail, not a tuning knob you need to own - it is
-# here so the file can be copied as a whole.
+# 在导入 OpenCV 前设置 MSMF 的默认选项，避免采集后端对图像执行额外的硬件转换。
 os.environ.setdefault("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0")
 
 import cv2
@@ -61,8 +50,7 @@ def main() -> int:
     if args.device_id is not None and args.calibration_dir is None and args.cal is None:
         parser.error("--device-id requires --calibration-dir or --cal")
 
-    # ------------------------------------------------------------------ create the object
-    # That is the whole setup. The source may be a camera index or a video path.
+    # 视频源可以是相机编号或视频文件路径。
     source = int(args.video) if args.video.isdigit() else args.video
     sensor = orisys.Sensor(
         source, config_name=args.config, cal_path=args.cal,
@@ -79,45 +67,53 @@ def main() -> int:
             f"{args.calibration_dir}; force is raw."
         )
 
-    # contact=True runs contact analysis. include=... selects which arrays each snapshot carries;
-    # arrays that are not included are None, so you pay only for what you use.
+    # contact=True 启用接触分析。include 选择每帧结果携带的数组，未选择的字段为 None。
     include = ("image", "flow", "depth", "centroid", "contour") if args.show else ("image",)
 
     if args.show:
         print("Keys: 'q' quit, 'r' reset tracker.")
 
+    # 实时相机等待更新的源帧，避免重复处理上一帧，并用较浅的队列减少积压。
+    # 视频文件每次读取时解码一帧，可以预读。
+    live = sensor.is_live_camera
+
+    def produce_frame():
+        return sensor.get_img(wait_for_new=live)
+
     try:
-        with orisys.StreamPipeline(sensor, sensor.get_img, contact=True,
-                                   include=include) as pipe:
+        with orisys.StreamPipeline(
+            sensor,
+            produce_frame,
+            contact=True,
+            include=include,
+            depth=1 if live else 2,
+        ) as pipe:
             while True:
-                # ------------------------------------------------------ read one frame
-                # Blocks until a frame newer than the last one is ready. Everything in the
-                # snapshot belongs to the same frame.
-                snap = pipe.wait()
-                if snap is None:
+                # 等待更新的处理结果。
+                frame = pipe.wait()
+                if frame is None:
                     print("\nInput ended.")
                     break
 
-                # ------------------------------------------------------ use the results
-                # The *_raw pair is always the unfiltered integrator output.
-                touching = "yes" if snap.centroid is not None else "no"
+                # *_raw 是未经滤波和标定的积分结果。
+                touching = "yes" if frame.centroid is not None else "no"
                 fn_unit, fx_unit, fy_unit = sensor.force_units
                 print(
-                    f"FPS={snap.fps:5.1f}  "
-                    f"normal={snap.normal_force:8.4f} {fn_unit} (raw {snap.normal_force_raw:10.2f})  "
-                    f"shear=({snap.shear_x:7.4f} {fx_unit}, {snap.shear_y:7.4f} {fy_unit})  "
-                    f"contact={touching}  age={snap.age_ms:4.1f} ms",
+                    f"FPS={frame.fps:5.1f}  "
+                    f"normal={frame.normal_force:8.4f} {fn_unit} (raw {frame.normal_force_raw:10.2f})  "
+                    f"shear=({frame.shear_x:7.4f} {fx_unit}, {frame.shear_y:7.4f} {fy_unit})  "
+                    f"contact={touching}  age={frame.age_ms:4.1f} ms",
                     end="\r",
                 )
 
-                if args.show and snap.image is not None:
-                    if snap.flow is not None:
+                if args.show and frame.image is not None:
+                    if frame.flow is not None:
                         cv2.imshow("deformation", draw_flow_arrows(
-                            snap.image, snap.flow, threshold=2, grid_spacing=20))
-                    if snap.contour is not None and snap.centroid is not None:
+                            frame.image, frame.flow, threshold=2, grid_spacing=20))
+                    if frame.contour is not None and frame.centroid is not None:
                         cv2.imshow("contact", draw_contact(
-                            snap.image, snap.contour, snap.centroid))
-                    colour = depth_to_color(snap.depth)
+                            frame.image, frame.contour, frame.centroid))
+                    colour = depth_to_color(frame.depth)
                     if colour is not None:
                         cv2.imshow("depth", colour)
 
@@ -126,7 +122,7 @@ def main() -> int:
                     print("\nExiting.")
                     break
                 if key == ord("r"):
-                    # Queued onto the flow stage, so this is safe from the consumer loop.
+                    # 重置请求会在光流阶段执行，可以从读取循环发起。
                     pipe.reset()
                     print("\nTracker reset.")
     except KeyboardInterrupt:

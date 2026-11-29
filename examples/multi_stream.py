@@ -96,8 +96,8 @@ def worker(args, index, out_path):
     stamps = []
     started = time.perf_counter()
 
-    def collect(snap):
-        frames.append(snap.age_ms)
+    def collect(frame):
+        frames.append(frame.age_ms)
         stamps.append(time.perf_counter())
 
     # Recording is entirely off the hot path: ``on_frame`` only pushes onto a
@@ -120,9 +120,9 @@ def worker(args, index, out_path):
             verbose=True,
         )
 
-        def on_frame(snap, _collect=collect, _rec=recorder):
-            _collect(snap)
-            _rec.on_frame(snap)
+        def on_frame(frame, _collect=collect, _rec=recorder):
+            _collect(frame)
+            _rec.on_frame(frame)
 
     if args.no_arrays:
         include = ()

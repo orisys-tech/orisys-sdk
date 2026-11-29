@@ -5,25 +5,41 @@ description: Orisys SDK Python API 中文参考
 
 # API Reference
 
-本文件提供 `orisys` 套件的 Python API 中文参考。安装、CUDA、CuPy 与运行示例的基础步骤请参考 [快速开始](./get_started.md)。
+安装见[快速开始](./get_started.md)。公开 R02 网格以米为单位，三角形索引从零起算，无需场景密钥。
+
+```python
+from orisys import load_viz_scene
+
+parts = load_viz_scene("finger-r02")
+surface = parts["sensing_surface"]
+vertices, triangles = surface["vertices"], surface["triangles"]
+housing = parts["housing"]
+```
+
+
+`resolve_bundle()` 接受目录或加密包。`load_sensor_package(profile)` 提供几何、UV domain、
+`identity()` 和快照。`FingerRuntime.open_profile()` 使用声明资产与标定选择。
+
+开发版的 `PairedMiniCapture` 支持 Mini 无序号配对。
 
 ## Sensor API
 
 ### `Sensor` 类别
 #### 描述
-`orisys`套件的核心类，用于从视频文件或实时摄像头中读取传感器图像，创建一个具体的传感器对象（实例）。并完成形变、光流及力信息的计算与管理。
+读取视频或相机图像，计算形变、光流及力。
 
 #### 输入参数
 
-* **vid_src** (`int | str`, 必填): 传感器 ID、相机编号或视频路径。默认为 `0`。  
-* **config_name** (`str`，可选): 传感器配置文件名称或 `json` 文件路径，用于加载对应的参数配置；例如 `box` 或 `./config/box.json`。  
-* **cal_path** (`str`，可选): 显式的 `force_calibration.json` 路径；传入后优先于 `sensors/<type>/force_calibration.json`。不传时按 `config_name` 自动加载产品包中的标定文件。 
-* **backend** (`str`，可选): 光流场解耦计算后端，默认为 `auto`，可选`cupy`,`opencl`,`cpu`。  
-* **verbose** (`bool`，可选): 是否输出初始化及运行过程中的详细日志信息，默认为 `False`。  
+* **vid_src** (`int | str`, 必填): 传感器 ID、相机编号或视频路径，默认 `0`。
+* **config_name** (`str`，可选): 配置名或 JSON 路径，如 `box` 或 `./config/box.json`。
+* **cal_path** (`str`，可选): 标定路径；省略时按 `config_name` 读取 `sensors/<type>/force_calibration.json`。
+* **auto_calibration** (`bool`): 默认 `True`；`False` 禁止未指定路径时自动查找标定。
+* **poisson_backend** (`str`): HHD Poisson 后端，默认 `auto`，另有 `cupy`、`opencl`、`cpu`；`backend` 是兼容别名，同时提供须一致。
+* **verbose** (`bool`，可选): 初始化及运行日志，默认 `False`。
 
   
 #### 返回
-* `Sensor` 实例，用于后续图像采集、形变计算和数据读取操作。
+* 用于采集、形变计算及读数的 `Sensor`。
 #### 示例
 
 ```python
@@ -35,18 +51,32 @@ sensor = Sensor(0)
 sensor = Sensor("/data/data.mp4")
 ```
 
+### 光流选择与后端
+
+`orisys>=0.7.4` 支持 CUDA Farneback 及 `poisson_backend`。
+`tracker.algorithm="dis"` 用 CPU；`"farneback"` 用 CUDA。CUDA 禁用、组件缺失或初始化失败时警告并按 `dis_preset`、`dis_mode` 回退 DIS。参数错误或运行中失败直接报错。
+`tracker.poisson_backend` 只控制 HHD，优先于构造参数；旧 `tracker.backend` 为别名，冲突报错。
+`ImageSettings.from_config()` 同样接受 `poisson_backend`/`backend`。
+`ImagePipeline.requested_settings` 保留请求，`settings.tracker_config` 记录实际算法及参数；
+`Tracker.effective_algorithm`、`effective_device`、`fallback_reason` 提供诊断。
+Schema 3 校正绑定实际算法；未证明可共用 DIS 校正。旧 schema 1/2 无算法签名。
+
+`orisys>=0.7.5` 支持空载静止多帧平均。只有稳定帧参与归零，条件不满足时回退单帧。
+`ImagePipeline.reference_frames_used` 与 `reference_fallback_reason` 可查结果。设置改变会影响空载 FN 底噪，标定不可混用。
+
+
 ### `Sensor.get_img` 方法
 
 #### 描述
 
-采集并预处理一帧图像并存到`Sensor` 类别中。
+采集并预处理一帧。
 
 
 #### 返回
 * `bool`：是否成功读取图像。
 
 #### 状态更新
-* 成功时更新`sensor`类里面的`sensor.img`。处理后的BGR格式图像(`uint8`，尺寸为json文件中`resolution_stitch`对应分辨率)。
+* 成功时更新 `sensor.img`（BGR，`uint8`，尺寸为 `resolution_stitch`）。
 #### 示例
 
 ```python
@@ -118,12 +148,11 @@ centroid, contour, depth = sensor.read_info(
 
 #### 描述
 
-按指定的信息类型（`sensor.info`枚举值）批量读取传感器状态数据，并按传入顺序返回对应值的元组。
-该方法通常用于在完成形变计算后，读取光流场、分量场、力、帧率等信息。
+按传入参数顺序返回状态元组。
 
 #### 输入参数
 
-* **args**: 任意数量的 `Sensor.info` 枚举，用于指定需要获取的数据类型。支持的枚举值及对应数据如下：
+* **args**: 任意数量的 `Sensor.info` 枚举。
 
 #### 支持的 info keys
 
@@ -154,15 +183,7 @@ centroid, contour, depth = sensor.read_info(
 
 #### 返回
 
-`Tuple`
-
-按传入的 `sensor.info` 参数顺序返回一个元组，  
-返回值数量与有效参数数量一致。
-
-- 向量/图像类数据：`np.ndarray`  
-  - 若当前流程中尚未生成该数据，返回空数组
-- 标量类数据：`float`
-- 时间戳：`str`（`TIMESTAMP`，格式为 `HH:MM:SS`）
+元组长度等于有效参数数；类型见上述说明，未生成的向量/图像返回空数组。
 
 #### 示例
 ```python
@@ -183,32 +204,9 @@ flow = sensor.read_info(sensor.info.VRAW)
 
 释放传感器相关资源并停止后台异步线程。 调用后将关闭视频/摄像头输入源，并销毁所有 OpenCV 窗口。
 
-建议在程序退出前调用以确保资源被正确释放。
+建议退出前调用。
 
-### `Sensor.configure` 低通滤波设置
-
-#### 描述
-
-运行时更新传感器设置，无需重新连接相机。常用于开启力信号低通滤波，降低 `FNORMAL`、`FSHEARX`、`FSHEARY` 的高频噪声。
-
-默认采样率按 30 fps 计算，推荐低通截止频率为 5 Hz：
-
-```python
-sensor.configure(lowpass_cutoff_hz=5.0, lowpass_sample_rate_hz=30.0)
-```
-
-注意：`lowpass_cutoff_hz` 必须小于 Nyquist 频率，即 `lowpass_sample_rate_hz / 2`。例如 30 fps 时，截止频率必须小于 15 Hz。
-
-#### 输入参数
-
-* **lowpass_cutoff_hz** (`float`，可选): 力信号低通截止频率，单位 Hz。`0` 表示关闭滤波；正数默认开启滤波。
-* **lowpass_sample_rate_hz** (`float`，可选): 力信号采样率，默认 `30.0`。
-* **lowpass_order** (`int`，可选): Butterworth 滤波器阶数，默认 `2`。
-* **lowpass_enabled** (`bool`，可选): 显式开启或关闭低通滤波。
-
-#### 读取结果
-
-开启低通滤波后，`read_info()` 读取的力输出会被滤波：
+### 读取力值
 
 ```python
 fn, fx, fy = sensor.read_info(
@@ -218,7 +216,7 @@ fn, fx, fy = sensor.read_info(
 )
 ```
 
-原始力输出仍可通过 `FNORMAL_RAW`、`FSHEARX_RAW`、`FSHEARY_RAW` 读取，便于调试或对比。
+原始力使用 `FNORMAL_RAW`、`FSHEARX_RAW`、`FSHEARY_RAW`。
 
 ## Signal Processing API
 
@@ -228,7 +226,7 @@ fn, fx, fy = sensor.read_info(
 
 对一维、等间隔采样数据执行零相位 Butterworth 低通滤波，适合示例程序或图表中对历史数据做平滑处理。
 
-默认参数为 `cutoff_hz=5.0`、`sample_rate_hz=30.0`、`order=2`。这表示在 30 fps 数据上使用 5 Hz 低通滤波。
+默认参数为 `cutoff_hz=5.0`、`sample_rate_hz=30.0`、`order=2`。
 
 #### 输入参数
 
@@ -253,9 +251,9 @@ filtered_force = lowpass_filter(force_values, cutoff_hz=5.0, sample_rate_hz=30.0
 
 #### 描述
 
-有状态的因果 Butterworth 低通滤波器，适合逐帧处理实时数据。它会保留上一帧的滤波状态，并通过 `process()` 一次处理一个多通道样本。
+有状态的因果 Butterworth 低通滤波器；`process()` 逐帧处理多通道样本。
 
-`Sensor.configure()` 内部使用该类来滤波力信号。构造时默认 `cutoff_hz=0.0`，表示关闭滤波；若要按 30 fps 使用推荐滤波，设置 `cutoff_hz=5.0`、`sample_rate_hz=30.0`。
+`Sensor.configure()` 使用该类。默认关闭滤波；30 fps 推荐 `cutoff_hz=5.0`、`sample_rate_hz=30.0`。
 
 #### 输入参数
 
@@ -279,24 +277,29 @@ filt = LowpassFilter(cutoff_hz=5.0, sample_rate_hz=30.0, n_channels=3)
 filtered = filt.process([fnormal, fshearx, fsheary])
 ```
 
+## 力读数工作流
+
+会话入口 `ForceSession`（`orisys.force_session`，`WORKFLOW_VERSION="studio-force/1"`）：
+同帧测量、空载归零、逐帧推断、raw/N 后处理；旧 `Sensor` 语义不变。
+
 ## Finger Pipeline API
 
 ### `orisys.finger` 手指 UV pipeline
 
-`examples/finger_pipeline.py` 展示了一个更适合手指/单相机场景的高层 API：
+`examples/finger_pipeline.py` 展示手指/单相机 API：
 
 1. 使用 `FingerRuntime.open()` 打开视频源、加载 Blender 导出的资产，并构建 UV 展开映射。
 2. 用 `grab_and_process()` 或 `read_source() + process_frame()` 获取一帧展开后的触觉图像。
 3. 通过 `runtime.tactile`（`TactileProcessor`）调用 `compute_deformation()`、`compute_contact()`、`read_info()`。
 4. 退出前调用 `runtime.close()` 释放视频源和内部 `Sensor` 资源。
 
-相比直接使用 `Sensor`，`FingerRuntime` 已封装了视频读取、相机尺寸设置、UV 展开和有效区域掩码传递，更适合作为手指 2D/3D 示例与上层应用的入口。
+`FingerRuntime` 封装视频读取、相机尺寸、UV 展开和有效掩码传递。
 
 ### `FingerRuntime.open` 方法
 
 #### 描述
 
-创建一个可复用的手指 UV runtime。该方法会完成以下初始化：
+创建手指 UV runtime：
 
 - 解析 `export_dir` 下的 `mesh.npz`、`camera_intrinsics.npz`、`world_to_cam.npy`
 - 根据配置和标定信息构建/加载 `unroll_map_uv.npz`
@@ -345,7 +348,8 @@ runtime = FingerRuntime.open(
 
 #### 描述
 
-仅读取一帧原始视频源，等价于对内部 `cv2.VideoCapture` 调用 `read()`。适合需要把采集和 UV 展开分别计时的场景。
+读取下一帧可用原始图像。文件对齐请用 `read_frame_result()`。
+连续拒收耗尽同步读取额度时，抛出 `orisys.capture.CaptureRejectedError`，可继续读取。
 
 #### 返回
 
@@ -551,50 +555,25 @@ finally:
 
 ## 配置标定相关
 
-### `list_config` 方法
+### 配置读取与导出
 
-#### 描述
-列出内置传感器配置参数字典。
+`list_config()` 列出可选名称。公开编译版的 `load_config("mini")` 仅返回相机原始分辨率与帧率。传入已有 JSON 的绝对或相对路径可读取用户自己的完整配置。
 
-#### 返回
-
-* `list`: 内置传感器配置参数字典的名字列表。
-### `export_config` 方法
-
-#### 描述
-导出当前传感器实例使用的配置参数字典。
-
-#### 输入参数
-* **config_name**: 需要导出的配置参数字典名字，`str`
-* **path**: 导出的路径，默认`"./config/exported_config.json"`
-
-#### 返回
-
-* `dict`: 导出的配置参数字典。
-
-#### 保存
-
-* 导出内置的`config_name`配置参数字典至`path`
+`export_config(config_name, path="./config/exported_config.json")` 保存配置并返回字典。公开版拒绝导出原厂表；开发版可导出内建设置。
 
 ### `export_sensor_bundle` / `export_sensor_bundles` 方法
 
-#### 描述
-将已安装的 `sensors/<name>/` 传感器包复制到目标目录，供下游应用（如桌面 App）做本地可编辑配置，无需硬编码 wheel 路径。解析顺序与 `resolve_sensor_bundle` 相同（含 `importlib.resources` 打包布局）。
+可编辑包可复制到目标目录。公开版拒绝导出内建包。查找顺序与 `resolve_sensor_bundle` 相同。
 
 #### 输入参数
-* **name** / **names**: 单个名字，或名字列表；`export_sensor_bundles` 省略 `names` 时导出所有可解析的产品包（`box` / `mini` / `finger`）
-* **dest_dir**: 目标根目录；实际写入 `dest_dir/<name>/`
-* **include_assets**: 默认 `False`，仅复制 `sensor.json` 以及存在的 `force_calibration.json` / `manifest.json`；为 `True` 时复制完整目录树（含 `assets/`）
-* **overwrite**: 默认 `True`；为 `False` 且目标已存在时抛出 `FileExistsError`
+* **name** / **names**: 单个名字，或名字列表；`export_sensor_bundles` 省略 `names` 时导出已安装的产品及修订包
+* **dest_dir**: 目标根目录。产品写入 `<产品>/`，修订写入 `<产品>/<修订>/`（如 `mini/r01/`）
+* **include_assets**: 默认 `False`，仅复制 `sensor.json` 以及存在的 `force_calibration.json` / `manifest.json`；为 `True` 时也复制该包的资产。修订子包单独导出
+* **overwrite**: 默认 `True`；为 `False` 时已有目标会触发 `FileExistsError`，仅含已注册修订子目录的产品目录可继续写入
 
 #### 返回
 * `Path` 或 `list[Path]`：导出后的包目录路径
 
-#### CLI
-```bash
-python -m orisys.export_sensors --dest ./out/sensors --names box,mini
-python -m orisys.export_sensors --dest ./out/sensors --include-assets
-```
 
 ## 常见问题解答 (FAQ)
 ### Q1:为什么必须先调用`get_img()`，再调用`compute_deformation()`？

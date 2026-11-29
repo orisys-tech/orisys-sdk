@@ -185,10 +185,10 @@ python examples/basic_pipeline.py -v 0 -c box --calibration-dir data/calibration
 
 示例的完整清单、每个产品对应的入口、全部命令与参数，见 [`examples/README.md`](../examples/README.md)。这里只给第一次运行的最短路径。
 
-先在仓库根目录（即 `config/`、`examples/`、`assets/` 同级）确认传感器 ID：
+先在仓库根目录（含 `examples/` 的目录）确认传感器 ID：
 
 - Windows：在 PowerShell 运行 `Get-PnpDevice -PresentOnly | Where-Object { $_.Class -match '^Camera' }`。若插上传感器后多出一行，ID 为 `1`，否则为 `0`。
-- Ubuntu：运行 `v4l2 --list-devices`，从新增的设备名取编号（`/dev/video0` 即 ID `0`）。
+- Ubuntu：运行 `v4l2-ctl --list-devices`，从新增的设备名取编号（`/dev/video0` 即 ID `0`）。
 
 然后运行（假设 ID 为 `0`）：
 

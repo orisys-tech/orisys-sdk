@@ -154,27 +154,27 @@ def main() -> int:
         with runtime.pipeline(contact=True, include=include) as pipe:
             while True:
                 # ------------------------------------------------------ read one frame
-                snap = pipe.wait()
-                if snap is None:
+                frame = pipe.wait()
+                if frame is None:
                     print("\nInput ended.")
                     break
 
                 # ------------------------------------------------------ use the results
                 coverage = runtime.tactile.mask_stats.get("coverage")
                 coverage_text = f"{coverage:.2f}" if isinstance(coverage, float) else "n/a"
-                fn_unit, fx_unit, fy_unit = snap.force_units or runtime.tactile.force_units
-                status = ",".join(f"{axis}:{value}" for axis, value in (snap.calibration_status or {}).items())
+                fn_unit, fx_unit, fy_unit = frame.force_units or runtime.tactile.force_units
+                status = ",".join(f"{axis}:{value}" for axis, value in (frame.calibration_status or {}).items())
                 print(
-                    f"FPS={snap.fps:5.1f}  "
-                    f"normal={snap.normal_force:8.4f} {fn_unit}  "
-                    f"shear=({snap.shear_x:7.4f} {fx_unit}, {snap.shear_y:7.4f} {fy_unit})  "
-                    f"mask={coverage_text}  age={snap.age_ms:4.1f} ms  calibration={status or 'legacy/raw'}",
+                    f"FPS={frame.fps:5.1f}  "
+                    f"normal={frame.normal_force:8.4f} {fn_unit}  "
+                    f"shear=({frame.shear_x:7.4f} {fx_unit}, {frame.shear_y:7.4f} {fy_unit})  "
+                    f"mask={coverage_text}  age={frame.age_ms:4.1f} ms  calibration={status or 'legacy/raw'}",
                     end="\r",
                 )
 
-                if args.show and snap.image is not None and snap.flow is not None:
+                if args.show and frame.image is not None and frame.flow is not None:
                     cv2.imshow("tactile (UV unrolled)", draw_flow_arrows(
-                        snap.image, snap.flow, threshold=0.4, grid_spacing=10,
+                        frame.image, frame.flow, threshold=0.4, grid_spacing=10,
                         valid_mask=runtime.tactile.valid_mask))
 
                 key = cv2.waitKey(1) & 0xFF if args.show else -1
