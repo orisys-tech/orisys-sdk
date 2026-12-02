@@ -5,10 +5,53 @@ description: 安装并运行 Orisys SDK 的基础步骤
 
 # 快速开始
 
-## 简介
-本文件介绍如何上手和运行叠动视触觉传感器配套的SDK，进行图像处理，计算形变、力以及接触信息，接受从摄像头或视频文件中读取图像，处理后打印和展示处理后信息。  
-支持操作系统：Windows、Ubuntu  
-建议Python 版本: 3.10, 3.11, 3.12
+## 读取一根手指
+
+准备一段 Finger R02 录像，或连接一台相机。即使手指没有接触物体，也能从输出的源帧号判断是否成功读到了图像。
+
+在 Python 3.10–3.12 环境中安装本示例对应的 SDK 0.8.1，然后从任意目录读取你的 Finger R02 录像。
+
+```bash
+python -m pip install "orisys==0.8.1"
+python -m orisys.examples.read_contact --video index.mp4
+```
+
+将 `index.mp4` 换成自己的录像路径，读完自动退出。实时读取用 `--camera 0`，按 Ctrl+C 停止。如果已下载 GitHub 的 `v0.8.1` 示例，也可从仓库根目录运行 `python examples/read_contact.py --camera 0`。下面是一次回放中的两行。
+
+```text
+frame=1 status=no_contact
+frame=85 status=detected pixel_count=155
+```
+
+`frame` 是源帧号，`status` 是 SDK 的 `detection_status`。第 1 帧已处理，未检测到接触。第 85 帧最大接触区在处理后图像上覆盖 155 个像素。仅在 `detected` 时输出 `pixel_count`。要取得二维坐标，使用下方的同帧接口。[可视化示例](../examples/README.md#start-here)
+
+### 在自己的程序中取坐标
+
+```python
+from orisys import Sensor
+
+with Sensor.open(source="index.mp4", profile="finger-r02", sensor_id="index",
+                 include=("image", "contact")) as sensor:
+    frame = sensor.read(timeout=2.0)
+    image, contact = frame.image, frame.contact
+    print(image.shape, contact.detection_status)
+    if contact.detection_status == "detected":
+        print(contact.contacts[0].centroid_domain_px)
+```
+
+读取超时会抛出 `TimeoutError`；录像已读尽会抛出 `EOFError`。只有 `detected` 状态下才读取 `contacts[0]`。[读帧接口](api.md#sensor-v1)
+
+### 增加第二根手指
+
+为每一路输入取唯一名称。下面的两段录像各读五帧，结果按到达顺序交付。两段录像都足够长时，最后应分别看到 `index` 和 `thumb` 的 `read=5` 摘要。五指时再加三组输入即可。
+
+```bash
+python examples/read_multiple_sensors.py --video index finger-r02 index.mp4 --video thumb finger-r02 thumb.mp4 --frames 5
+```
+
+## 安装环境
+
+支持 Windows、Ubuntu 和 Python 3.10 至 3.12。
 
 项目链接：
 
@@ -16,59 +59,25 @@ description: 安装并运行 Orisys SDK 的基础步骤
 - 项目文档/代码：[https://github.com/Orisys-Tech/orisys-sdk](https://github.com/Orisys-Tech/orisys-sdk)
 
 ## 基础环境设置
-### 安装 Python 与 Anaconda
-1.	访问 [Anaconda 官网](https://www.anaconda.com/download) 下载适合您操作系统的安装包（Windows、Linux）。
-2.	按照提示完成安装。
-3.	安装完成后，打开命令行终端（Windows 用户可在 “Anaconda Navigator” 打开 “Anaconda Prompt”），输入 `conda info`，若能显示 conda 的信息，则说明安装成功。
 
-### 创建 conda 虚拟环境
-虚拟环境相当于一个独立的 Python 工作空间，可以避免不同项目所需的库版本冲突。
-打开命令行终端（或 Anaconda Prompt），依次输入以下命令（以 Python 3.10 为例）：
+已有独立 Python 环境可直接安装 SDK。使用 [Anaconda](https://www.anaconda.com/download) 时，在终端或 Anaconda Prompt 中建立环境：
+
 ```bash
 conda create -n orisys python=3.10
 conda activate orisys
 ```
 
-激活后，命令行提示符前会出现 `(orisys)` 字样，表示当前已进入虚拟环境。
-
-### 创建工作区文件夹
-“Anaconda Prompt” 启动后的默认工作路径在用户根文件夹中，建议创建工作区文件夹方便管理。可以手动创建文件夹，也可以运行 `mkdir <path>` 命令。例如：
-
-```bash
-mkdir orisys_ws
-```
-
-创建后如果要更换工作区，使用 `cd <path>` 命令，例如：
-
-```bash
-cd "C:\Users\orisys\orisys_ws"
-```
-### 安装 CUDA（可选）
-如果您拥有 NVIDIA 显卡，并希望利用 GPU 加速计算，则需要安装 CUDA 工具包和 cuDNN。
-
-1. 方法一（官网下载）：
-访问 [NVIDIA CUDA Toolkit 官网](https://developer.nvidia.com/cuda/toolkit) 下载对应系统的 CUDA Toolkit 安装包，并按照提示安装。注意 12.x 和 13.x 的版本对应不同的 CuPy 库版本。
-
-2. 方法二（使用 Anaconda 安装，推荐）：
-在已激活的 orisys 环境中直接运行以下命令（以 CUDA 12.9 为例）：
-
-```bash
-conda install nvidia/label/cuda-12.9.0::cuda-toolkit nvidia::cudnn
-```
-
-该方法会自动配置好 CUDA，无需手动下载。
-
-注意：如果您的计算机没有 NVIDIA 显卡，或者不想使用 GPU 加速，可以跳过此步骤。套件也支持纯 CPU 运行（但速度可能较慢）。
+首次回放可使用 CPU。需要 GPU 时，请安装与设备匹配的 [CUDA Toolkit](https://developer.nvidia.com/cuda/toolkit) 及 cuDNN，并按下方安装说明选择对应的 CuPy。
 
 ## 安装 orisys SDK
 
-推荐优先从 PyPI 安装。PyPI 会自动选择适合当前 Python 版本和操作系统的安装包，适合大多数用户。
+本页单指示例对应 SDK 0.8.1，可使用 PyPI 或配套的 wheel 安装。
 
 ### 使用 PyPI 安装（推荐）
 确认已经激活 `orisys` 虚拟环境后，运行：
 
 ```bash
-pip install orisys
+python -m pip install "orisys==0.8.1"
 ```
 
 如果需要升级到最新版本，运行：
@@ -91,7 +100,7 @@ Python 版本：3.10（cp310）
 
 请根据您的系统选择对应的文件，或者咨询客服索取。
 
-将下载好的 `.whl` 文件放在一个文件夹中（如上述 `orisys_ws` 文件夹），打开命令行（确保已激活 `orisys` 环境或使用 “Anaconda Prompt”），使用 `cd` 命令切换到该文件夹，然后运行：
+将下载好的 `.whl` 文件放在一个文件夹中，打开命令行（确保已激活 `orisys` 环境或使用 “Anaconda Prompt”），使用 `cd` 命令切换到该文件夹，然后运行：
 
 ```bash
 # 请将文件名替换为您实际下载的文件名
@@ -126,27 +135,19 @@ pip install "cupy-cuda13x>=13.0.0"
 ```
 
 ### 测试安装
-安装完成后，在命令行输入 `python` 命令进入 Python 环境，并导入 `orisys` 库查看版本号，验证是否成功：
+在已激活的环境中查看已安装的版本：
+
 ```bash
-python
+python -c "import orisys; print(orisys.__version__)"
 ```
 
-进入 Python 后继续输入：
-
-```python
-import orisys
-print(orisys.__version__)
-```
-如果打印出版本号，则说明安装成功。
-
-## 使用方法
-## 使用设备专属的力标定参数
+## 在旧构造接口中选择设备力标定
 
 摄像头编号与设备 ID 是两个独立参数。命令中的 `-v 0` 或 `--camera_id 0` 只表示选择第 0 个视频源；`device_id` 才是传感器的设备编号（SN），目前需要人工确认并填写。
 
 将**这台设备实际测得**的标定 JSON 放在自行选择的目录中，不要放进 SDK 的 `config/`，也不要覆盖 `sensors/<产品>/force_calibration.json`。目录结构如下，路径可由用户更改：
 
-```te
+```text
 D:/orisys_data/calibrations/
 ├── box/
 │   └── BOX-001.json
@@ -183,20 +184,18 @@ python examples/basic_pipeline.py -v 0 -c box --calibration-dir data/calibration
 
 ### 运行示例程序
 
-示例的完整清单、每个产品对应的入口、全部命令与参数，见 [`examples/README.md`](../examples/README.md)。这里只给第一次运行的最短路径。
+BOX 和 MINI 共用 `basic_pipeline.py`，可查看光流、接触区域与深度。原 `mini_pipeline.py` 用户请选择 `-c mini`。省略配置时使用 BOX。
 
-先在仓库根目录（含 `examples/` 的目录）确认传感器 ID：
+先确认相机编号：
 
-- Windows：在 PowerShell 运行 `Get-PnpDevice -PresentOnly | Where-Object { $_.Class -match '^Camera' }`。若插上传感器后多出一行，ID 为 `1`，否则为 `0`。
+- Windows 可在 PowerShell 运行 `Get-PnpDevice -PresentOnly -Class Camera` 查看已连接设备，再确认对应的 OpenCV 相机编号。
 - Ubuntu：运行 `v4l2-ctl --list-devices`，从新增的设备名取编号（`/dev/video0` 即 ID `0`）。
 
-然后运行（假设 ID 为 `0`）：
+安装 wheel 后，在任意目录运行（相机编号以 `0` 为例）：
 
 ```bash
-python examples/basic_pipeline.py -v 0 -c box
+python -m orisys.examples.basic_pipeline -v 0 -c box
+python -m orisys.examples.basic_pipeline -v 0 -c mini
 ```
 
-窗口打开后按 `q` 停止，按 `r` 重设数据。若本地没有示例文件（例如通过 PyPI 安装），从项目链接下载。
-
-### 开发套件使用方法
-参考开发套件附带的开发文档。
+从配套 GitHub 仓库运行 MINI 时，使用 `python examples/basic_pipeline.py -c mini`。窗口中按 `q` 退出、按 `r` 重置跟踪器。无相机时可将 `-v 0` 换成 `-v recording.mp4`，加 `--no-show` 即可只看终端读数。

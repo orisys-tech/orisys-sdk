@@ -85,6 +85,42 @@ def _finger_produce(runtime):
     return produce
 
 
+def session_worker(args, index, out_path):
+    """Measure the public reader path, including delivery to this worker."""
+    import cv2
+
+    cv2.setNumThreads(args.threads)
+    source = args.camera_base + index if args.camera_base is not None else args.video
+    channels = ("image", "contact") if args.contact else ("image",)
+    ages, stamps = [], []
+    with orisys.Sensor.open(source=source, profile=args.config, sensor_id=f"sensor-{index}",
+                            include=channels) as sensor:
+        started = time.perf_counter()
+        deadline = started + args.seconds if args.seconds else None
+        while not args.frames or len(stamps) < args.frames:
+            timeout = None if deadline is None else deadline - time.perf_counter()
+            if timeout is not None and timeout <= 0:
+                break
+            try:
+                frame = sensor.read(timeout)
+            except (EOFError, TimeoutError):
+                break
+            received = time.perf_counter_ns()
+            stamps.append(received / 1e9)
+            ages.append((received - frame.timing.input_ready_ns) / 1e6)
+        wall = time.perf_counter() - started
+        skipped = sensor.diagnostics["skipped_unread_frames"]
+        published = sensor.diagnostics["published_frames"]
+    warm = min(30, max(0, len(stamps) - 2))
+    span = stamps[-1] - stamps[warm] if len(stamps) > warm + 1 else 0
+    payload = dict(index=index, reader="session", received=len(stamps), published=published,
+                   skipped_unread_frames=skipped, wall=wall, fps=len(stamps)/wall if wall else 0,
+                   steady_fps=(len(stamps)-1-warm)/span if span else 0,
+                   reader_age_p95_ms=st.quantiles(ages, n=20)[18] if len(ages) >= 20 else None)
+    with open(out_path, "w", encoding="utf8") as handle:
+        json.dump(payload, handle)
+
+
 def worker(args, index, out_path):
     """One stream: own process, three-stage pipeline."""
     import cv2
@@ -188,7 +224,8 @@ def main():
     ap.add_argument("--frames", type=int, default=0, help="stop after N frames (0 = until EOF)")
     ap.add_argument("--seconds", type=float, default=10.0, help="max wall time per stream")
     ap.add_argument("--threads", type=int, default=2, help="cv2.setNumThreads per stream")
-    ap.add_argument("--depth", type=int, default=2, help="queue depth between stages")
+    ap.add_argument("--depth", type=int, help="select the pipeline benchmark and set its queue depth")
+    ap.add_argument("--pipeline", action="store_true", help="run the original stage-timing benchmark")
     ap.add_argument("--contact", action="store_true", help="also run compute_contact")
     ap.add_argument("--no-arrays", action="store_true",
                     help="scalars only (fastest; skips the snapshot image copy)")
@@ -215,6 +252,11 @@ def main():
     ap.add_argument("--mosaic-scale", type=float, default=1.0, help="mosaic downscale factor")
     args = ap.parse_args()
 
+    legacy = args.pipeline or args.depth is not None or args.record or args.no_arrays or os.path.isfile(args.config)
+    if args.depth is None:
+        args.depth = 2
+    if not args.video and args.camera_base is None:
+        ap.error("give --video or --camera-base")
     if args.record and args.no_arrays:
         ap.error("--record needs the frame and flow arrays; drop --no-arrays")
     if args.mosaic and not args.record:
@@ -234,14 +276,16 @@ def main():
     for i in range(args.streams):
         path = os.path.join(out_dir, f"stream_{i}.json")
         paths.append(path)
-        procs.append(ctx.Process(target=worker, args=(args, i, path)))
+        procs.append(ctx.Process(target=worker if legacy else session_worker, args=(args, i, path)))
     for p in procs:
         p.start()
     for p in procs:
         p.join()
 
     rows = []
-    for path in paths:
+    for proc, path in zip(procs, paths):
+        if proc.exitcode != 0:
+            continue
         try:
             with open(path) as fh:
                 rows.append(json.load(fh))
@@ -253,6 +297,12 @@ def main():
     if not rows:
         print("no stream produced results", file=sys.stderr)
         return 1
+
+    if not legacy:
+        for row in rows:
+            print(f"stream {row['index']}: received={row['received']} steady={row['steady_fps']:.1f} FPS "
+                  f"reader P95={row['reader_age_p95_ms']} ms skipped={row['skipped_unread_frames']}")
+        return int(len(rows) != len(procs))
 
     wall = max(r["wall"] for r in rows)
     total = sum(r["published"] for r in rows)

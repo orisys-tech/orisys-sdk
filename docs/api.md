@@ -22,6 +22,20 @@ housing = parts["housing"]
 
 开发版的 `PairedMiniCapture` 支持 Mini 无序号配对。
 
+## Sensor v1
+
+SDK 0.8.1 导出 `orisys.SENSOR_API_VERSION == "orisys.sensor/1"`。相机或录像用 `Sensor.open(source=..., profile=..., sensor_id=..., include=("image", "contact"))` 打开。一次 `sensor.read()` 返回一份 `SensorFrame`。用 `with` 在退出时关闭来源。[首次读取](get_started.md) · [单指示例](../examples/read_contact.py)
+
+| 读取项 | 用法 |
+|---|---|
+| `frame.image`、`frame.contact` | 同一帧的只读灰度图与接触。`detection_status == "detected"` 时，`contacts[0].centroid_domain_px` 给出浮点 `(x, y)`。读取最近像素用 `frame.image[int(y + 0.5), int(x + 0.5)]`。 |
+| `frame.force` | 订阅 `force` 后可读原始三轴量。牛顿值需显式标定及空载归零，使用前检查逐轴状态。 |
+| `sensor.read(timeout=...)` | 秒。相机默认交付最新结果，文件默认逐帧交付。等待超时抛 `TimeoutError`，文件读尽抛 `EOFError`，终止故障抛 `SensorError`。 |
+
+### 从已有接口迁移
+
+原来从 `get_img()` 和 `read_info()` 分开取图和接触的应用，可改为从一次 `read()` 取两个字段。自行传入已处理图像继续用 `SensorStream.push_frame()`，从 `output.contact_frame` 读取接触。需要光流、轮廓或深度数组的应用继续用 `StreamPipeline`。[示例索引](../examples/README.md)
+
 ## Sensor API
 
 ### `Sensor` 类别
@@ -50,6 +64,12 @@ sensor = Sensor(0)
 # Example 2： 用视频文件创建
 sensor = Sensor("/data/data.mp4")
 ```
+
+### 采集源的关闭与重连
+
+`CaptureSource.close()` 和 `release()` 立即清除 `connection_id`，唤醒等帧者，并最多等待正在读帧的线程一秒。
+驱动仍阻塞时，来源对调用方已关闭。读帧线程保留设备，返回后丢弃迟到帧并释放设备一次。驱动一直阻塞时，设备可能一直占用到进程退出。
+在同一来源上，此期间 `open()`、`start_background()` 抛出 `TimeoutError`，`reconnect()` 返回 `False`。后台模式下手动重开失败时，后台线程按现有重连策略继续尝试；新连接的帧携带新的 `connection_id`。
 
 ### 光流选择与后端
 
@@ -116,7 +136,7 @@ sensor.compute_contact()
 ### `Sensor.compute_contact` 方法
 
 #### 描述
-基于已计算的法向形变场进行接触区域分析，输出接触质心与轮廓等信息，并生成接触深度图，默认配置在`json`文件中，可按需调节。
+手动调用返回最大合格区域的中心、轮廓和散度图。机器手使用 Sensor v1 时，从 `frame.contact` 读取二维观测。仅当 `surface_mapping_status == "valid"` 时使用以米为单位的 `position_m`。接触契约标识为 `orisys.CONTACT_FRAME_VERSION == "orisys.contact/1"`。[同帧接口](#sensor-v1) · [三维示例](../examples/show_contact_3d.py)
 
 调用前置条件：需先执行`compute_deformation()`。
 
@@ -126,13 +146,13 @@ sensor.compute_contact()
 * **expansion_mask**: 扩张区域掩码（`np.ndarray`）。
 * **contraction_mask**: 收缩区域掩码（`np.ndarray`）。
 * **divergence_map**: 散度图（`np.ndarray`）。
-* **centroid**: 质心坐标（单点模式为 `(x, y)`；多点模式为列表）。
+* **centroid**: 所选外轮廓的整数像素中心 `(x, y)`，有效性见 `centroid_found`。
 * **centroid_found**: 是否检测到接触区域（`bool`）。
-* **contour**: 最大轮廓或轮廓列表（可选字段，存在时返回）。
+* **contour**: 所选区的 OpenCV 轮廓，有接触时返回。
 
 #### 状态更新
 
-* **sensor.centroid**: 接触质心（单点为 `(x, y)`，多点为列表）。
+* **sensor.centroid**: 本帧接触区的整数像素中心。
 * **sensor.centroid_found**: 是否找到质心（`bool`）。
 
 #### 示例

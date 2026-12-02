@@ -1,20 +1,45 @@
 # Examples
 
-Runnable demos live at the `examples/` root; `_display.py` holds their shared OpenCV drawing
-helpers. Run commands from the repository root.
+Run checkout commands from the repository root. The examples share OpenCV drawing helpers in `_display.py`.
 
 ## Start here
 
-Both recommended examples create one object, then read a frame at a time. Everything else -
-camera reading, stitching, preprocessing, the optical-flow and force stages - happens inside
-`StreamPipeline`, and each frame arrives as one `FrameSnapshot`. There is no stage sequence to
-remember and no tuple to unpack, and no backend setting to tune.
+The Finger R02 reader uses SDK 0.8.1. Install it with `python -m pip install "orisys==0.8.1"`, then run `python -m orisys.examples.read_contact --camera 0` anywhere. With the matching GitHub checkout, run the scripts below from the repository root. `Sensor.read()` returns the requested channels from one frame.
 
-| Product | Entry | Default config |
+| Example | Output |
+|---|---|
+| [read_contact.py](read_contact.py) | Source frame number, contact state and, on detection, pixel count of the largest contact region. |
+| [read_multiple_sensors.py](read_multiple_sensors.py) | Contact per installation ID, in arrival order. Images stay in the worker. |
+| [show_contact_2d.py](show_contact_2d.py) | Centroid drawn on the same processed image. |
+| [show_contact_3d.py](show_contact_3d.py) | Valid contact positions on the surface in meters. Supply the verified outward-normal array, datum and axis descriptions. Requires Matplotlib. |
+| [multi_stream.py](multi_stream.py) | Per-worker delivery latency and throughput. Use `--pipeline` for the original stage timings or `--record` for the flow overlay. |
+
+```bash
+python examples/read_contact.py --video index.mp4
+python examples/read_multiple_sensors.py --camera index finger-r02 0 --camera thumb finger-r02 1
+```
+
+## Flow and force displays
+
+These demos use the existing stage pipeline and its flow, contour and depth arrays.
+
+| Product | Entry | Selected config |
 |---------|-------|----------------|
 | ORY-BOX | `basic_pipeline.py` | `box` |
 | ORY-MINI | `basic_pipeline.py -c mini` | `mini` |
 | ORY-FINGER | `finger_pipeline.py` | `finger` |
+
+SDK 0.8.1 merges `mini_pipeline.py` into `basic_pipeline.py`. BOX is the default.
+
+```bash
+# MINI from a GitHub checkout
+python examples/basic_pipeline.py -c mini
+# MINI from an installed wheel, in any directory
+python -m orisys.examples.basic_pipeline -c mini
+```
+
+For headless replay, add `-v recording.mp4 --no-show`.
+For SDK logs, replace `--verbose True` with `--verbose`.
 
 ```python
 # ORY-BOX / ORY-MINI
@@ -30,10 +55,10 @@ with runtime.pipeline(contact=True) as pipe:
         print(frame.normal_force, frame.shear_x, frame.shear_y)
 ```
 
-`contact=True` runs contact analysis; `include=(...)` chooses which arrays each snapshot carries
-(`image`, `flow`, `vnormal`, `vshear`, `depth`, `centroid`, `contour`). Arrays you do not include
-are `None`, so you pay only for what you use. `pipe.reset()` resets the tracker safely from your
-loop; `frame.image_size_raw` reports the capture resolution before UV unroll or resize.
+With `contact=True`, read `frame.contact_found` to tell whether this frame contains a contact.
+Use `include=()` for scalar readings only. To draw a result, request the arrays you need
+(`image`, `flow`, `vnormal`, `vshear`, `depth`, `centroid` or `contour`). Omitted arrays are `None`.
+`frame.image_size_raw` gives the original capture resolution. Call `pipe.reset()` from the read loop to reset tracking.
 
 ### Typical usage
 
@@ -60,17 +85,15 @@ sensor.compute_contact()
 fps, flow, vnormal, img, ... = sensor.read_info( ... )   # positional, 13 elements
 ```
 
-That path is still supported and still correct - it is the right choice if you are implementing
-your own scheduling. It is no longer the recommended starting point, and the archived files carry
-a header explaining the difference. They are kept so that code copied from them keeps working.
+Use the archived examples when your application schedules the stages itself.
+The SDK still supports these calls.
 
 ## Other root examples
 
-- `multi_stream.py` - several sensors at once, using `StreamPipeline` with `StreamRecorder`
-- `two_sensor_pipeline.py` - two-sensor multiprocessing demo, manual staging
+- [two_sensor_pipeline.py](two_sensor_pipeline.py) demonstrates manual staging in two processes. For same-frame image and contact, start with [read_multiple_sensors.py](read_multiple_sensors.py).
 
 ## Requirements
 
-- SDK installed from the repository root: `pip install -e .`
+- The matching SDK wheel, or an editable install from the SDK source repository.
 - a camera index or a test video path
 - matching config names under `./config/` or the packaged `orisys/configs/`
